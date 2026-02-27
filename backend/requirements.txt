@@ -1,0 +1,55 @@
+# FastAPI & Server
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+python-multipart==0.0.9
+pydantic==2.9.2
+pydantic-settings==2.5.2
+
+# Database
+sqlalchemy==2.0.35
+asyncpg==0.29.0
+alembic==1.13.3
+psycopg2-binary==2.9.9
+
+# Redis & Celery
+celery[redis]==5.4.0
+redis==5.1.1
+
+# AWS S3
+boto3==1.35.0
+botocore==1.35.0
+
+# PDF & OCR
+pypdf==4.3.0
+PyMuPDF==1.24.0
+Pillow==10.4.0
+pytesseract==0.3.13
+
+# LLM / Extraction
+openai==1.45.0
+
+# Auth & Security
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.2.0
+
+# Notifications
+websockets==13.0
+httpx==0.27.2
+
+# OpenTelemetry
+opentelemetry-api==1.27.0
+opentelemetry-sdk==1.27.0
+opentelemetry-instrumentation-fastapi==0.48b0
+opentelemetry-exporter-otlp==1.27.0
+
+# Utils
+python-dotenv==1.0.1
+structlog==24.4.0
+orjson==3.10.7
+tenacity==9.0.0
+
+# Testing
+pytest==8.3.3
+pytest-asyncio==0.24.0
+httpx==0.27.2

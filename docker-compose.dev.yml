@@ -1,0 +1,109 @@
+# ═══════════════════════════════════════════════════════════════
+#  Multimodal Document Intake - Docker Compose (Development)
+# ═══════════════════════════════════════════════════════════════
+
+version: "3.9"
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+asyncpg://mdi_user:mdi_password@postgres:5432/multimodal_doc_intake
+  DATABASE_URL_SYNC: postgresql+psycopg2://mdi_user:mdi_password@postgres:5432/multimodal_doc_intake
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/1
+  CELERY_RESULT_BACKEND: redis://redis:6379/2
+  SECRET_KEY: dev-secret-key
+  JWT_SECRET_KEY: dev-jwt-secret
+  CORS_ORIGINS: '["http://localhost:3000"]'
+  AWS_ACCESS_KEY_ID: minioadmin
+  AWS_SECRET_ACCESS_KEY: minioadmin
+  S3_BUCKET_NAME: multimodal-doc-intake
+  S3_ENDPOINT_URL: http://minio:9000
+  APP_ENV: development
+  DEBUG: "true"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: mdi-postgres-dev
+    environment:
+      POSTGRES_DB: multimodal_doc_intake
+      POSTGRES_USER: mdi_user
+      POSTGRES_PASSWORD: mdi_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mdi_user"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: mdi-redis-dev
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: mdi-minio-dev
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_dev_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: development
+    container_name: mdi-backend-dev
+    environment:
+      <<: *backend-env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: development
+    container_name: mdi-celery-dev
+    environment:
+      <<: *backend-env
+    command: celery -A app.celery_app worker --loglevel=debug --queues=processing,batch -c 2
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_dev_data:
+  minio_dev_data:

@@ -1,0 +1,148 @@
+# ═══════════════════════════════════════════════════════════════
+#  Multimodal Document Intake - Docker Compose (Production)
+# ═══════════════════════════════════════════════════════════════
+
+version: "3.9"
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+asyncpg://mdi_user:mdi_password@postgres:5432/multimodal_doc_intake
+  DATABASE_URL_SYNC: postgresql+psycopg2://mdi_user:mdi_password@postgres:5432/multimodal_doc_intake
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/1
+  CELERY_RESULT_BACKEND: redis://redis:6379/2
+  SECRET_KEY: change-me-in-production
+  JWT_SECRET_KEY: change-me-jwt-secret
+  JWT_ALGORITHM: HS256
+  JWT_ACCESS_TOKEN_EXPIRE_MINUTES: "1440"
+  CORS_ORIGINS: '["http://localhost:3000","http://frontend:3000"]'
+  AWS_ACCESS_KEY_ID: minioadmin
+  AWS_SECRET_ACCESS_KEY: minioadmin
+  AWS_REGION: us-east-1
+  S3_BUCKET_NAME: multimodal-doc-intake
+  S3_ENDPOINT_URL: http://minio:9000
+  OPENAI_API_KEY: ""
+  EXTRACTION_MODEL: gpt-4o
+  CONFIDENCE_THRESHOLD: "0.85"
+  TESSERACT_LANG: eng
+  OCR_DPI: "300"
+  APP_ENV: production
+
+services:
+  # ── PostgreSQL ─────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: mdi-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: multimodal_doc_intake
+      POSTGRES_USER: mdi_user
+      POSTGRES_PASSWORD: mdi_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mdi_user -d multimodal_doc_intake"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ──────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: mdi-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+
+  # ── MinIO (S3-compatible storage) ──────────
+  minio:
+    image: minio/minio:latest
+    container_name: mdi-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend API ────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: mdi-backend
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ── Celery Worker ──────────────────────────
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: mdi-celery-worker
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+    command: celery -A app.celery_app worker --loglevel=info --queues=processing,batch -c 4
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  # ── Frontend ───────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: production
+    container_name: mdi-frontend
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
